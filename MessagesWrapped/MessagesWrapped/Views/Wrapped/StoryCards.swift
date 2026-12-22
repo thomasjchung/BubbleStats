@@ -26,11 +26,24 @@ struct StoryCardView: View {
     }
 }
 
+private struct StoryTopInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 92
+}
+
+extension EnvironmentValues {
+    /// Space reserved above card content for the progress bar + header.
+    var storyTopInset: CGFloat {
+        get { self[StoryTopInsetKey.self] }
+        set { self[StoryTopInsetKey.self] = newValue }
+    }
+}
+
 struct StoryCanvas<Content: View>: View {
     let palette: WrappedPalette
     let decor: Int
     @ViewBuilder let content: Content
     @Environment(\.isExportRender) private var exporting
+    @Environment(\.storyTopInset) private var topInset
 
     var body: some View {
         ZStack {
@@ -41,7 +54,7 @@ struct StoryCanvas<Content: View>: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.horizontal, 26)
-            .padding(.top, exporting ? 56 : 92)
+            .padding(.top, exporting ? 56 : topInset)
             .padding(.bottom, exporting ? 64 : 44)
 
             if exporting {
@@ -286,9 +299,20 @@ private struct RankingCard: View {
 private struct QuoteCard: View {
     let data: QuoteStory
     let palette: WrappedPalette
+    @State private var showContext = false
 
     var body: some View {
-        Kicker(text: data.kicker, color: palette.ink).reveal(0.05)
+        HStack(alignment: .top) {
+            Kicker(text: data.kicker, color: palette.ink)
+            Spacer(minLength: 8)
+            if data.expanded.count > 1 {
+                ExpandButton(palette: palette) { showContext = true }
+            }
+        }
+        .reveal(0.05)
+        .sheet(isPresented: $showContext) {
+            ContextSheet(title: data.kicker, bubbles: data.expanded, palette: palette)
+        }
         DisplayText(text: data.headline, size: 40, color: palette.ink)
             .padding(.top, 8)
             .reveal(0.15)
@@ -497,9 +521,20 @@ private struct ClockCard: View {
 private struct ChatCard: View {
     let data: ChatStory
     let palette: WrappedPalette
+    @State private var showContext = false
 
     var body: some View {
-        Kicker(text: data.kicker, color: palette.ink).reveal(0.05)
+        HStack(alignment: .top) {
+            Kicker(text: data.kicker, color: palette.ink)
+            Spacer(minLength: 8)
+            if data.expanded.count > data.bubbles.count {
+                ExpandButton(palette: palette, label: "See the whole day") { showContext = true }
+            }
+        }
+        .reveal(0.05)
+        .sheet(isPresented: $showContext) {
+            ContextSheet(title: data.subtitle ?? data.kicker, bubbles: data.expanded, palette: palette)
+        }
         DisplayText(text: data.headline, size: 42, color: palette.ink)
             .padding(.top, 8)
             .reveal(0.15)
@@ -518,6 +553,103 @@ private struct ChatCard: View {
             }
         }
         Spacer(minLength: 16)
+    }
+}
+
+// MARK: - Expand / context
+
+private struct ExpandButton: View {
+    let palette: WrappedPalette
+    var label = "Expand"
+    let action: () -> Void
+    @Environment(\.isExportRender) private var exporting
+
+    var body: some View {
+        if !exporting {
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    Text(label)
+                }
+                .font(.kicker(11))
+                .foregroundStyle(palette.background)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Capsule().fill(palette.ink))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows the surrounding messages")
+        }
+    }
+}
+
+/// Scrollable slice of the real conversation around a highlighted text.
+struct ContextSheet: View {
+    let title: String
+    let bubbles: [Bubble]
+    let palette: WrappedPalette
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(Array(bubbles.enumerated()), id: \.offset) { i, b in
+                            if let stamp = stamp(at: i) {
+                                Text(stamp)
+                                    .font(.kicker(10))
+                                    .foregroundStyle(palette.soft)
+                                    .padding(.top, i == 0 ? 0 : 10)
+                            }
+                            StoryBubble(bubble: b, palette: palette, fullText: true)
+                                .overlay(alignment: b.isMe ? .trailing : .leading) {
+                                    if b.isHighlighted {
+                                        Capsule().fill(palette.accent).frame(width: 4).padding(.vertical, 2)
+                                            .offset(x: b.isMe ? 10 : -10)
+                                    }
+                                }
+                                .scaleEffect(b.isHighlighted ? 1.03 : 1)
+                                .id(i)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+                }
+                .onAppear {
+                    if let target = bubbles.firstIndex(where: \.isHighlighted) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                }
+            }
+            .background(palette.background.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(palette.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(isDark ? .dark : .light, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }.fontWeight(.bold).tint(palette.ink)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var isDark: Bool {
+        var white: CGFloat = 0
+        UIColor(palette.background).getWhite(&white, alpha: nil)
+        return white < 0.5
+    }
+
+    /// A timestamp above the first bubble and whenever an hour+ passes.
+    private func stamp(at i: Int) -> String? {
+        guard let date = bubbles[i].date else { return nil }
+        if i > 0, let prev = bubbles[i - 1].date, date.timeIntervalSince(prev) < 3600 { return nil }
+        let sameDay = i > 0 && bubbles[i - 1].date.map { Calendar.current.isDate($0, inSameDayAs: date) } == true
+        return Fmt.format(date, sameDay ? "h:mm a" : "EEE MMM d, h:mm a").uppercased()
     }
 }
 

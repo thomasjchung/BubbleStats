@@ -76,7 +76,7 @@ private func makeDatabase() throws -> String {
     return path
 }
 
-private func directMessages() -> ConversationData {
+private func directMessages(days: Int = 5) -> ConversationData {
     var msgs: [ChatMessage] = []
     var id: Int64 = 0
     func add(_ minutes: Double, _ text: String, me: Bool) {
@@ -85,7 +85,7 @@ private func directMessages() -> ConversationData {
                                 isFromMe: me, handleID: me ? 0 : 7, hasAttachment: false))
     }
     // Five consecutive days of texting
-    for day in 0..<5 {
+    for day in 0..<days {
         let d = Double(day) * 1440
         add(d, "good morning! how did the interview go?", me: true)
         add(d + 30, "also did you see the game", me: true)       // double text
@@ -197,7 +197,38 @@ struct AnalyzerTests {
         #expect(stats.longestSilence?.breaker.isFromMe == false)
         #expect(stats.me.sessionsStarted == 5)
         #expect(stats.stats(1).sessionsStarted == 1)
-        #expect(stats.stats(1).medianReply == 60)
+        // Ana answers 31 min after my *first* unanswered text, not 60s after my double text.
+        #expect(stats.stats(1).medianReply == 1860.0)
+        #expect(stats.stats(1).medianFreshReply == 1860.0)
+    }
+
+    @Test func vocabularyKeepsSlangDropsFillers() {
+        for filler in ["but", "and", "the", "because", "really", "just", "dont"] {
+            #expect(!MessageAnalyzer.isInteresting(filler), "\(filler) should be filtered")
+        }
+        for slang in ["bro", "fr", "ngl", "lowkey", "wait", "rn"] {
+            #expect(MessageAnalyzer.isInteresting(slang), "\(slang) should be kept")
+        }
+        #expect(!MessageAnalyzer.isInteresting("lmaooo"))
+    }
+
+    @Test func directPersonasDiffer() {
+        let busier = MessageAnalyzer(data: directMessages(days: 12), conversation: directConversation(), names: NameBook())
+            .analyze(period: .allTime, relationship: .friend)
+        let personas = StoryBuilder.build(from: busier).compactMap { story -> String? in
+            if case .persona(let p) = story.kind { return p.title } else { return nil }
+        }
+        #expect(personas.count == 2)
+        #expect(Set(personas).count == 2)
+    }
+
+    @Test func quotesCarryExpandedContext() {
+        let first = StoryBuilder.build(from: stats).compactMap { story -> QuoteStory? in
+            if case .quote(let q) = story.kind { return q } else { return nil }
+        }.first
+        let expanded = try? #require(first?.expanded)
+        #expect((expanded?.count ?? 0) > 3)
+        #expect(expanded?.first?.isHighlighted == true)
     }
 
     @Test func textStats() {

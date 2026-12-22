@@ -36,7 +36,8 @@ enum StoryBuilder {
                 attribution: first.isFromMe ? "You" : themName,
                 dateText: Fmt.date(first.date),
                 badge: nil,
-                context: s.firstMessageContext.filter { $0.id != first.id }.prefix(2).map { bubble($0, s, group: false) })))
+                context: s.firstMessageContext.filter { $0.id != first.id }.prefix(2).map { bubble($0, s, group: false) },
+                expanded: expanded(around: first, s, before: 0, after: 20))))
         }
 
         out.append(.bigNumber(BigNumberStory(
@@ -71,15 +72,23 @@ enum StoryBuilder {
                 })))
         }
 
-        if let myReply = me.medianReply, let theirReply = other.medianReply {
+        // Replies to a text that opened a new conversation — mid-chat ping-pong
+        // makes everyone look instant, so prefer this when there's enough data.
+        let useFresh = me.medianFreshReply != nil && other.medianFreshReply != nil
+        if let myReply = useFresh ? me.medianFreshReply : me.medianReply,
+           let theirReply = useFresh ? other.medianFreshReply : other.medianReply {
             let faster = myReply <= theirReply ? "You" : themName
             let ratio = max(myReply, theirReply) / max(min(myReply, theirReply), 1)
+            func detail(_ p: PersonStats) -> String? {
+                guard useFresh, let live = p.medianReply else { return nil }
+                return "Mid-convo: \(Fmt.duration(live))"
+            }
             out.append(.versus(VersusStory(
-                kicker: "Reply speed",
-                headline: "Typical time to reply",
-                left: .init(name: "You", valueText: Fmt.duration(myReply), detail: nil,
+                kicker: "Left on read?",
+                headline: useFresh ? "Median time to answer a new text" : "Median time to reply",
+                left: .init(name: "You", valueText: Fmt.duration(myReply), detail: detail(me),
                             share: theirReply / (myReply + theirReply), isMe: true),
-                right: .init(name: themName, valueText: Fmt.duration(theirReply), detail: nil,
+                right: .init(name: themName, valueText: Fmt.duration(theirReply), detail: detail(other),
                              share: myReply / (myReply + theirReply), isMe: false),
                 verdict: ratio < 1.3 ? "Matching energy. Love to see it."
                     : "\(faster) \(faster == "You" ? "reply" : "replies") \(ratio >= 10 ? "way" : String(format: "%.0fx", ratio)) faster.")))
@@ -102,7 +111,8 @@ enum StoryBuilder {
                 attribution: ily.isFromMe ? "You said it first" : "\(themName) said it first",
                 dateText: Fmt.date(ily.date),
                 badge: "💘",
-                context: s.firstILoveYouContext.filter { $0.id != ily.id }.map { bubble($0, s, group: false) })))
+                context: s.firstILoveYouContext.filter { $0.id != ily.id }.map { bubble($0, s, group: false) },
+                expanded: expanded(around: ily, s, before: 12, after: 12))))
         }
 
         if me.laughs + other.laughs >= 10 {
@@ -163,7 +173,8 @@ enum StoryBuilder {
                 attribution: longest.isFromMe ? "You" : themName,
                 dateText: Fmt.date(longest.date),
                 badge: "\(Fmt.number(words)) words",
-                context: [])))
+                context: [],
+                expanded: expanded(around: longest, s, before: 8, after: 8))))
         }
 
         if !s.busiestDaySample.isEmpty, let day = s.busiestDay {
@@ -171,12 +182,15 @@ enum StoryBuilder {
                 kicker: "Your busiest day",
                 headline: "\(Fmt.number(day.count)) texts in one day",
                 subtitle: Fmt.date(day.date, style: .full),
-                bubbles: s.busiestDaySample.map { bubble($0, s, group: false) })))
+                bubbles: s.busiestDaySample.map { bubble($0, s, group: false) },
+                expanded: wholeDay(day.date, s))))
         }
 
-        out.append(personaStory(for: Person.me(), in: s, kicker: "Your texting personality"))
+        let mine = Persona.pick(for: me, in: s, name: "You")
+        out.append(personaStory(mine, subject: "You", kicker: "Your texting personality"))
         if other.messages > 0 {
-            out.append(personaStory(for: them, in: s, kicker: "\(themName)'s texting personality"))
+            let theirs = Persona.pick(for: other, in: s, name: themName, excluding: mine.title)
+            out.append(personaStory(theirs, subject: themName, kicker: "\(themName)'s texting personality"))
         }
         return out
     }
@@ -226,7 +240,8 @@ enum StoryBuilder {
                 attribution: name(of: top.message, s),
                 dateText: Fmt.date(top.message.date),
                 badge: reactionBadge(top),
-                context: [])))
+                context: [],
+                expanded: expanded(around: top.message, s, before: 10, after: 10))))
         }
 
         if let funny = s.funniest, funny.laughs >= 2, funny.message.id != s.mostReacted?.message.id,
@@ -238,7 +253,8 @@ enum StoryBuilder {
                 attribution: name(of: funny.message, s),
                 dateText: Fmt.date(funny.message.date),
                 badge: "😂 ×\(funny.laughs)",
-                context: [])))
+                context: [],
+                expanded: expanded(around: funny.message, s, before: 10, after: 10))))
         }
 
         let awards = groupAwards(s)
@@ -304,7 +320,8 @@ enum StoryBuilder {
                 kicker: "The busiest day",
                 headline: "\(Fmt.number(day.count)) texts in one day",
                 subtitle: Fmt.date(day.date, style: .full),
-                bubbles: s.busiestDaySample.map { bubble($0, s, group: true) })))
+                bubbles: s.busiestDaySample.map { bubble($0, s, group: true) },
+                expanded: wholeDay(day.date, s))))
         }
 
         out.append(personaStory(for: Person.me(), in: s, kicker: "Your role in the group"))
@@ -335,7 +352,12 @@ enum StoryBuilder {
               detail: { "\(Fmt.percent(Double($0.lateNight) / Double(max($0.messages, 1)))) of texts after midnight" })
         award("🏎️", "Speed Demon", eligible.filter { s.stats($0.id).medianReply != nil },
               score: { 1 / max($0.medianReply ?? .infinity, 1) },
-              detail: { "Replies in \(Fmt.duration($0.medianReply ?? 0))" })
+              detail: { "Median reply: \(Fmt.duration($0.medianReply ?? 0))" })
+        award("🧢", "Slang Lord", eligible, minimum: 0.1,
+              score: { Double($0.slang) / Double(max($0.textMessages, 1)) },
+              detail: { "\(Fmt.number($0.slang)) bros, frs & ngls" })
+        award("📲", "Double Texter", s.people, minimum: 5, score: { Double($0.doubleTexts) },
+              detail: { "Double-texted \(Fmt.plural($0.doubleTexts, "time"))" })
         award("📸", "The Photographer", s.people, minimum: 3, score: { Double($0.attachments) },
               detail: { "Shared \(Fmt.plural($0.attachments, "photo or file", "photos & files"))" })
         award("📜", "The Novelist", eligible, minimum: 1,
@@ -426,7 +448,7 @@ enum StoryBuilder {
         if s.isGroup {
             let rank = (s.leaderboard.firstIndex { $0.person.isMe } ?? 0) + 1
             stats.append(.init(label: "Your rank", value: "#\(rank) of \(s.people.count)"))
-        } else if let reply = s.me.medianReply {
+        } else if let reply = s.me.medianFreshReply ?? s.me.medianReply {
             stats.append(.init(label: "Your reply time", value: Fmt.duration(reply)))
         }
 
@@ -450,9 +472,31 @@ enum StoryBuilder {
 
     private static func personaStory(for person: Person, in s: ConversationStats, kicker: String) -> StoryKind {
         let display = person.isMe ? "You" : person.shortName
-        let p = Persona.pick(for: s.stats(person.id), in: s, name: display)
-        return .persona(PersonaStory(kicker: kicker, subject: display, title: p.title,
-                                     emoji: p.emoji, blurb: p.blurb, traits: p.traits))
+        return personaStory(Persona.pick(for: s.stats(person.id), in: s, name: display), subject: display, kicker: kicker)
+    }
+
+    private static func personaStory(_ p: Persona, subject: String, kicker: String) -> StoryKind {
+        .persona(PersonaStory(kicker: kicker, subject: subject, title: p.title,
+                              emoji: p.emoji, blurb: p.blurb, traits: p.traits))
+    }
+
+    private static func expanded(around message: ChatMessage, _ s: ConversationStats, before: Int, after: Int) -> [Bubble] {
+        s.context(around: message, before: before, after: after).map { m in
+            var b = bubble(m, s, group: s.isGroup)
+            b.isHighlighted = m.id == message.id
+            b.date = m.date
+            return b
+        }
+    }
+
+    private static func wholeDay(_ day: Date, _ s: ConversationStats) -> [Bubble] {
+        s.messages.filter { Calendar.current.isDate($0.date, inSameDayAs: day) }
+            .prefix(250)
+            .map { m in
+                var b = bubble(m, s, group: s.isGroup)
+                b.date = m.date
+                return b
+            }
     }
 
     private static func versus(kicker: String, headline: String, me: Double, them: Double, themName: String,
@@ -503,7 +547,7 @@ enum StoryBuilder {
     }
 
     private static func bubble(_ m: ChatMessage, _ s: ConversationStats, group: Bool) -> Bubble {
-        Bubble(text: m.text ?? "📎", sender: group && !m.isFromMe ? name(of: m, s) : nil, isMe: m.isFromMe)
+        Bubble(text: m.text ?? (m.hasAttachment ? "📎 Attachment" : "…"), sender: group && !m.isFromMe ? name(of: m, s) : nil, isMe: m.isFromMe)
     }
 
     private static func reactionBadge(_ r: ConversationStats.Reacted) -> String {

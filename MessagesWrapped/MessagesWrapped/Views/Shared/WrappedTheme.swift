@@ -264,6 +264,7 @@ struct StoryDecor: View {
 struct StoryBubble: View {
     let bubble: Bubble
     let palette: WrappedPalette
+    var fullText = false
 
     var body: some View {
         HStack(alignment: .bottom) {
@@ -277,7 +278,8 @@ struct StoryBubble: View {
                 Text(bubble.text)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(bubble.isMe ? palette.onAccent : palette.background)
-                    .lineLimit(4)
+                    .lineLimit(fullText ? nil : 4)
+                    .fixedSize(horizontal: false, vertical: fullText)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
                     .background(

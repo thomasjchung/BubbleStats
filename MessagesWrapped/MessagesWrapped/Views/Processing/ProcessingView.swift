@@ -24,18 +24,28 @@ struct ProcessingView: View {
         ZStack {
             (errorMessage == nil ? WrappedColors.lime : WrappedColors.pink)
                 .ignoresSafeArea()
-
-            Starburst(points: 14, innerRatio: 0.7)
-                .fill(Color(hex: "101010"))
-                .frame(width: 520, height: 520)
-                .rotationEffect(.degrees(spin ? 360 : 0))
-                .offset(x: 170, y: 330)
-
-            Circle()
-                .fill(errorMessage == nil ? WrappedColors.cobalt : WrappedColors.yellow)
-                .frame(width: 180, height: 180)
-                .scaleEffect(pulse ? 1.08 : 0.92)
-                .offset(x: -130, y: -280)
+                // Decorative shapes are larger than the screen; keeping them in an
+                // overlay stops them from stretching the layout (which made the
+                // whole screen look zoomed in).
+                .overlay {
+                    GeometryReader { geo in
+                        ZStack {
+                            Starburst(points: 14, innerRatio: 0.7)
+                                .fill(Color(hex: "101010"))
+                                .frame(width: geo.size.width * 1.3, height: geo.size.width * 1.3)
+                                .rotationEffect(.degrees(spin ? 360 : 0))
+                                .position(x: geo.size.width * 0.95, y: geo.size.height * 0.98)
+                            Circle()
+                                .fill(errorMessage == nil ? WrappedColors.cobalt : WrappedColors.yellow)
+                                .frame(width: geo.size.width * 0.45, height: geo.size.width * 0.45)
+                                .scaleEffect(pulse ? 1.08 : 0.92)
+                                .position(x: geo.size.width * 0.15, y: geo.size.height * 0.14)
+                        }
+                    }
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                }
+                .clipped()
 
             VStack(alignment: .leading, spacing: 14) {
                 Spacer()

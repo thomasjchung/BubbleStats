@@ -28,6 +28,7 @@ struct Bubble: Hashable {
     let sender: String?      // shown for group chats
     let isMe: Bool
     var isHighlighted: Bool = false
+    var date: Date? = nil
 }
 
 struct IntroStory {
@@ -84,6 +85,8 @@ struct QuoteStory {
     let dateText: String?
     let badge: String?
     let context: [Bubble]
+    /// Wider window of the conversation for the "expand" sheet.
+    var expanded: [Bubble] = []
 }
 
 struct PersonaStory {
@@ -121,6 +124,7 @@ struct ChatStory {
     let headline: String
     let subtitle: String?
     let bubbles: [Bubble]
+    var expanded: [Bubble] = []
 }
 
 struct SummaryStory {

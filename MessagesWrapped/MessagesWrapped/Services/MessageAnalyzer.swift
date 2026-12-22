@@ -17,7 +17,19 @@ struct PersonStats {
     var runs = 0
     var longestRun = 0
     var longestRunDate: Date?
+    /// Time from the first unanswered text in the other side's turn to this
+    /// person's reply (within `replyWindow`).
     var replyTimes: [TimeInterval] = []
+    /// Same, but only when the text being answered opened a new conversation
+    /// (not mid back-and-forth) — a better read on "how long do they leave you on read".
+    var freshReplyTimes: [TimeInterval] = []
+    var loveTexts = 0
+    var links = 0
+    var weekend = 0
+    var allCaps = 0
+    var shortTexts = 0          // 1–2 words, no emoji
+    var slang = 0
+    var exclaims = 0
     var reactionsGiven = 0
     var reactionsReceived = 0
     var laughsReceived = 0
@@ -28,10 +40,14 @@ struct PersonStats {
 
     var averageWords: Double { textMessages > 0 ? Double(wordTotal) / Double(textMessages) : 0 }
 
-    var medianReply: TimeInterval? {
-        guard replyTimes.count >= 3 else { return nil }
-        let sorted = replyTimes.sorted()
-        return sorted[sorted.count / 2]
+    var medianReply: TimeInterval? { Self.median(replyTimes, minimum: 3) }
+    var medianFreshReply: TimeInterval? { Self.median(freshReplyTimes, minimum: 3) }
+
+    static func median(_ values: [TimeInterval], minimum: Int) -> TimeInterval? {
+        guard values.count >= minimum else { return nil }
+        let sorted = values.sorted()
+        let mid = sorted.count / 2
+        return sorted.count % 2 == 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
     }
 
     var topEmojis: [(emoji: String, count: Int)] {
@@ -78,8 +94,16 @@ struct ConversationStats {
 
     let topEmojis: [(emoji: String, count: Int)]
     let topWords: [(word: String, count: Int)]
+    /// Every message in the period, oldest first — used for "expand" context.
+    let messages: [ChatMessage]
     let signatureWords: [Int: (word: String, count: Int)]
     let renames: [GroupRename]
+
+    /// Up to `before`/`after` messages around `target` (attachments included).
+    func context(around target: ChatMessage, before: Int, after: Int) -> [ChatMessage] {
+        guard let i = messages.firstIndex(where: { $0.id == target.id }) else { return [target] }
+        return Array(messages[max(0, i - before)...min(messages.count - 1, i + after)])
+    }
 
     func person(_ id: Int) -> Person? { people.first { $0.id == id } }
     func stats(_ id: Int) -> PersonStats { perPerson[id] ?? PersonStats() }
@@ -146,6 +170,11 @@ final class MessageAnalyzer {
             .split(whereSeparator: { !$0.isLetter && $0 != "'" && $0 != "’" })
             .map { $0.replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "’", with: "") }
             .filter { !$0.isEmpty }
+    }
+
+    static func isAllCaps(_ text: String) -> Bool {
+        let letters = text.filter(\.isLetter)
+        return letters.count >= 4 && letters == letters.uppercased() && letters != letters.lowercased()
     }
 
     static func isMeaningful(_ text: String?) -> Bool {
@@ -220,6 +249,9 @@ final class MessageAnalyzer {
         var prev: ChatMessage?
         var prevSender = Int.min
         var currentRun = 0
+        // The first message of the current sender's turn (reset when the sender changes).
+        var turnStart: Date?
+        var turnOpenedSession = true
 
         for msg in messages {
             let who = sender(msg)
@@ -230,6 +262,7 @@ final class MessageAnalyzer {
             let hour = calendar.component(.hour, from: msg.date)
             hours[hour] += 1
             if hour < 4 { s.lateNight += 1 }
+            if calendar.isDateInWeekend(msg.date) { s.weekend += 1 }
             if (5..<8).contains(hour) { s.earlyMorning += 1 }
 
             let day = calendar.startOfDay(for: msg.date)
@@ -244,12 +277,18 @@ final class MessageAnalyzer {
                 s.wordTotal += words.count
                 if text.contains("?") { s.questions += 1 }
                 if Self.matches(Self.laughRegex, text) { s.laughs += 1 }
+                if Self.matches(Self.loveRegex, text) { s.loveTexts += 1 }
+                if Self.matches(Self.urlRegex, text) { s.links += 1 }
+                if Self.isAllCaps(text) { s.allCaps += 1 }
+                if text.contains("!") { s.exclaims += 1 }
+                if (1...2).contains(words.count) && Self.emojis(in: text).isEmpty { s.shortTexts += 1 }
+                s.slang += words.filter { Slang.all.contains($0) }.count
                 for emoji in Self.emojis(in: text) {
                     s.emojiTotal += 1
                     s.emojiCounts[emoji, default: 0] += 1
                     globalEmoji[emoji, default: 0] += 1
                 }
-                for word in words where word.count > 2 && !StopWords.all.contains(word) && !Self.isLaughWord(word) {
+                for word in words where Self.isInteresting(word) {
                     s.wordCounts[word, default: 0] += 1
                     globalWords[word, default: 0] += 1
                 }
@@ -258,6 +297,17 @@ final class MessageAnalyzer {
             // Flow: sessions, replies, double texts, runs
             if let prev {
                 let gap = msg.date.timeIntervalSince(prev.date)
+                if who != prevSender, let start = turnStart {
+                    let wait = msg.date.timeIntervalSince(start)
+                    if wait >= 0, wait <= Self.replyWindow {
+                        s.replyTimes.append(wait)
+                        if turnOpenedSession { s.freshReplyTimes.append(wait) }
+                    }
+                }
+                if who != prevSender {
+                    turnStart = msg.date
+                    turnOpenedSession = gap > Self.sessionGap
+                }
                 if gap > Self.sessionGap {
                     sessions += 1
                     s.sessionsStarted += 1
@@ -267,7 +317,6 @@ final class MessageAnalyzer {
                     }
                 }
                 if who != prevSender {
-                    if gap >= 0, gap <= Self.replyWindow { s.replyTimes.append(gap) }
                     if currentRun > 0 { closeRun(&per, who: prevSender, length: currentRun, date: prev.date) }
                     currentRun = 1
                     s.runs += 1
@@ -284,6 +333,8 @@ final class MessageAnalyzer {
                     }
                 }
             } else {
+                turnStart = msg.date
+                turnOpenedSession = true
                 sessions = 1
                 s.sessionsStarted += 1
                 currentRun = 1
@@ -372,6 +423,7 @@ final class MessageAnalyzer {
                 .prefix(5).map { ($0.key, $0.value) },
             topWords: globalWords.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
                 .prefix(10).map { ($0.key, $0.value) },
+            messages: messages,
             signatureWords: signatureWords(per: per, global: globalWords),
             renames: renames
         )
@@ -381,6 +433,14 @@ final class MessageAnalyzer {
         guard length > (per[who]?.longestRun ?? 0) else { return }
         per[who, default: PersonStats()].longestRun = length
         per[who, default: PersonStats()].longestRunDate = date
+    }
+
+    /// Words worth showing in "top words": slang always counts; otherwise
+    /// skip short and everyday words.
+    static func isInteresting(_ word: String) -> Bool {
+        if isLaughWord(word) { return false }
+        if Slang.all.contains(word) { return true }
+        return word.count > 2 && !StopWords.all.contains(word)
     }
 
     private static func isLaughWord(_ word: String) -> Bool {
@@ -441,36 +501,83 @@ final class MessageAnalyzer {
     }
 }
 
+enum Slang {
+    /// Always allowed in word stats, even when short.
+    static let all: Set<String> = [
+        "bro", "bruh", "brah", "dude", "dawg", "fam", "sis", "bestie", "bff", "girlie", "homie", "yall",
+        "fr", "frfr", "ong", "ngl", "tbh", "imo", "idc", "idk", "ik", "ig", "js", "rn", "ty", "tysm", "thx",
+        "pls", "plz", "omg", "omw", "smh", "istg", "lmk", "wyd", "hbu", "wya", "ttyl", "brb", "btw", "fs",
+        "ofc", "bet", "lowkey", "highkey", "deadass", "slay", "ate", "vibe", "vibes", "vibing", "sus", "cap",
+        "nocap", "finna", "tryna", "bussin", "mid", "goat", "goated", "fire", "lit", "valid", "based", "bffr",
+        "periodt", "oop", "yikes", "yeet", "aight", "ight", "nah", "nahh", "naur", "yuh", "yessir", "yesss",
+        "wait", "bro's", "dead", "crying", "screaming", "literally", "wtf", "wth", "tf", "af", "asf", "ily",
+        "ilysm", "gg", "ez", "rip", "hype", "chill", "lmaoo", "sheesh", "ayo", "yo", "fax", "facts", "pookie",
+        "babe", "bae", "boo", "gang", "goofy", "cooked", "cringe", "delulu", "rizz", "yap", "yapping", "bestie",
+        "slaps", "banger", "unhinged", "iconic", "ick", "ugh", "bruhh", "broo", "brooo", "omggg", "omgg",
+        "wsg", "hmu", "jk", "irl", "fomo", "tmrw", "tmr", "nvm", "gn", "gm", "ok", "kk",
+    ]
+}
+
 enum StopWords {
     static let all: Set<String> = [
-        "the", "and", "for", "not", "with", "from", "that", "this", "was", "are", "have", "has", "had",
-        "does", "did", "will", "would", "could", "should", "may", "might", "you", "she", "they", "your",
-        "its", "our", "their", "him", "her", "them", "his", "mine", "yours", "ours", "who", "whom",
-        "whose", "which", "what", "when", "where", "how", "why", "all", "each", "every", "both", "few",
-        "more", "most", "other", "some", "such", "these", "those", "any", "own", "same", "nor", "too",
-        "very", "can", "just", "than", "then", "also", "about", "out", "into", "through", "during",
-        "before", "after", "been", "being", "were", "here", "there", "yeah", "yes", "yea", "yep", "nah",
-        "nope", "okay", "like", "get", "got", "going", "know", "think", "want", "need", "see", "come",
-        "make", "take", "give", "tell", "say", "said", "says", "told", "ask", "put", "try", "call",
-        "keep", "let", "set", "seem", "help", "show", "turn", "move", "use", "used", "find", "run",
-        "work", "feel", "felt", "look", "leave", "left", "hear", "heard", "lose", "lost", "pay", "meet",
-        "met", "bring", "brought", "hold", "write", "read", "stand", "sit", "send", "sent", "start",
-        "stop", "good", "right", "well", "back", "still", "much", "even", "new", "old", "big", "long",
-        "great", "little", "real", "best", "better", "sure", "enough", "only", "already", "always",
-        "never", "ever", "often", "maybe", "probably", "actually", "really", "pretty", "quite", "rather",
-        "almost", "one", "two", "three", "four", "five", "first", "last", "omg", "smh", "gonna", "gotta",
-        "wanna", "kinda", "sorta", "tho", "though", "cause", "because", "literally", "basically",
-        "honestly", "ive", "ill", "dont", "didnt", "doesnt", "cant", "wont", "wouldnt", "shouldnt",
-        "couldnt", "isnt", "wasnt", "arent", "werent", "havent", "hasnt", "hadnt", "thats", "theres",
-        "heres", "whats", "lets", "youre", "theyre", "youll", "theyll", "youve", "theyve", "aint",
-        "thing", "things", "stuff", "way", "day", "time", "lot", "something", "anything", "everything",
-        "nothing", "someone", "anyone", "everyone", "people", "place", "part", "point", "kind", "type",
-        "bit", "now", "today", "tonight", "tomorrow", "yesterday", "again", "away", "down", "else",
-        "off", "over", "around", "between", "along", "since", "until", "while", "yet", "however",
-        "although", "either", "neither", "whether", "done", "doing", "getting", "coming", "making",
-        "taking", "looking", "thought", "thinking", "knowing", "known", "mean", "means", "meant",
-        "its", "im", "id", "hes", "shes", "were", "wed", "theyd", "youd", "ok", "lol", "haha", "one",
-        "too", "did", "went", "go", "goes", "gets", "made", "much", "many", "any", "lmk", "rn", "idk",
-        "the", "image", "attachment", "yup", "hey", "hii", "hiii"
+        // function words
+        "the", "and", "but", "for", "nor", "not", "yet", "with", "from", "that", "this", "was", "are",
+        "have", "has", "had", "does", "did", "will", "would", "could", "should", "may", "might", "must",
+        "shall", "you", "she", "they", "your", "its", "our", "their", "him", "her", "them", "his", "hers",
+        "mine", "yours", "ours", "theirs", "who", "whom", "whose", "which", "what", "when", "where", "how",
+        "why", "all", "each", "every", "both", "few", "more", "most", "other", "some", "such", "these",
+        "those", "any", "own", "same", "too", "very", "can", "just", "than", "then", "also", "about", "out",
+        "into", "onto", "upon", "through", "during", "before", "after", "been", "being", "were", "here",
+        "there", "off", "over", "under", "around", "between", "along", "since", "until", "till", "while",
+        "however", "although", "either", "neither", "whether", "because", "cause", "cuz", "bc", "though",
+        "tho", "thru", "via", "per", "like", "unless", "against", "without", "within", "across", "behind",
+        "above", "below", "near", "next", "toward", "towards", "myself", "yourself", "himself", "herself",
+        "itself", "ourselves", "themselves", "anybody", "somebody", "nobody", "everybody", "somewhere",
+        "anywhere", "everywhere", "nowhere", "whatever", "whenever", "wherever", "whoever", "one", "ones",
+        "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "first", "second", "last",
+        "another", "else", "much", "many", "lot", "lots", "less", "least", "enough", "only", "even", "ever",
+        "never", "always", "often", "sometimes", "usually", "again", "away", "down", "back", "still",
+        "already", "soon", "later", "early", "late", "once", "twice", "now", "then", "today", "tonight",
+        "tomorrow", "yesterday", "morning", "night", "week", "weekend", "month", "year", "hour", "minute",
+        "minutes", "hours", "days", "weeks", "years", "day", "time", "times",
+        // contractions (apostrophes stripped)
+        "im", "ive", "ill", "id", "youre", "youve", "youll", "youd", "hes", "shes", "its", "were", "weve",
+        "well", "wed", "theyre", "theyve", "theyll", "theyd", "dont", "didnt", "doesnt", "cant", "wont",
+        "wouldnt", "shouldnt", "couldnt", "isnt", "wasnt", "arent", "werent", "havent", "hasnt", "hadnt",
+        "mustnt", "thats", "theres", "heres", "whats", "wheres", "whos", "hows", "lets", "aint", "yall",
+        "itll", "thatll", "wouldve", "couldve", "shouldve", "mightve", "gonna", "gotta", "wanna", "kinda",
+        "sorta", "lemme", "gimme", "dunno",
+        // common verbs
+        "get", "got", "gets", "getting", "gotten", "going", "goes", "went", "gone", "come", "comes",
+        "came", "coming", "know", "knew", "knows", "known", "knowing", "think", "thinks", "thought",
+        "thinking", "want", "wants", "wanted", "need", "needs", "needed", "see", "saw", "seen", "sees",
+        "seeing", "make", "makes", "made", "making", "take", "takes", "took", "taken", "taking", "give",
+        "gives", "gave", "given", "tell", "tells", "telling", "say", "said", "says", "saying", "told", "ask",
+        "asked", "asking", "put", "try", "tried", "trying", "call", "called", "calling", "keep", "kept",
+        "let", "set", "seem", "seems", "seemed", "help", "show", "showed", "turn", "move", "use", "used",
+        "using", "find", "found", "run", "running", "work", "works", "working", "worked", "feel", "feels",
+        "feeling", "felt", "look", "looks", "looked", "looking", "leave", "leaving", "left", "hear", "heard",
+        "lose", "lost", "pay", "paid", "meet", "met", "bring", "brought", "hold", "write", "wrote", "read",
+        "stand", "sit", "send", "sending", "sent", "start", "started", "stop", "stopped", "done", "doing",
+        "mean", "means", "meant", "talk", "talking", "talked", "wait", "waiting", "waited", "happen",
+        "happened", "happens", "remember", "forgot", "forget", "guess", "hope", "hoping", "wish", "change",
+        "play", "playing", "watch", "watching", "eat", "ate", "eating", "sleep", "sleeping", "buy", "bought",
+        "check", "checking", "sounds", "sound", "love", "loved", "like", "liked", "likes", "hate", "care",
+        "live", "living", "believe", "understand", "end", "ended", "open", "close", "pick", "picked",
+        "wake", "woke", "texted", "text", "texts", "texting", "message", "messages", "phone",
+        // adjectives & adverbs
+        "good", "right", "well", "new", "old", "big", "small", "long", "short", "great", "little", "real",
+        "best", "better", "worse", "worst", "sure", "maybe", "probably", "actually", "really", "pretty",
+        "quite", "rather", "almost", "basically", "honestly", "seriously", "totally", "definitely",
+        "especially", "exactly", "anyway", "anyways", "instead", "also", "else", "fine", "nice", "cool",
+        "true", "free", "full", "hard", "easy", "high", "low", "bad", "happy", "sorry", "thanks", "thank",
+        "please", "able", "different", "whole", "kind", "sort", "type", "far", "fast", "close", "open",
+        "ready", "busy", "tired", "sad", "glad", "okay", "yeah", "yes", "yea", "yep", "yup", "nope", "hey",
+        "hii", "hiii", "hello", "hmm", "hmmm", "umm", "uhh", "huh", "lol", "haha", "omfg", "lolol",
+        // nouns everyone uses
+        "thing", "things", "stuff", "way", "something", "anything", "everything", "nothing", "someone",
+        "anyone", "everyone", "people", "person", "place", "part", "point", "bit", "home", "house", "work",
+        "guy", "guys", "man", "girl", "friend", "friends", "life", "name", "game", "idea", "question",
+        "image", "attachment", "photo", "pic", "video", "link",
     ]
 }

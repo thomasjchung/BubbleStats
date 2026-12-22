@@ -30,6 +30,8 @@ struct StoryContainerView: View {
                         onWrapAnother: onClose
                     )
                     .id(story.id)
+                    // Progress bar + header sit inside the safe area; keep card content below them.
+                    .environment(\.storyTopInset, geo.safeAreaInsets.top + 74)
                     .transition(.asymmetric(
                         insertion: .move(edge: forward ? .trailing : .leading),
                         removal: .move(edge: forward ? .leading : .trailing)))
