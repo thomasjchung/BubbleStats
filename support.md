@@ -1,4 +1,4 @@
-# BubbleStats Support
+# Texted Support
 
 ## Frequently Asked Questions
 
@@ -6,7 +6,7 @@
 On your Mac, open Finder and press **⌘⇧G** (Command + Shift + G). Type `~/Library/Messages` and press Enter. You'll see **chat.db** in that folder. Copy it to your iPhone using AirDrop or iCloud Drive.
 
 ### Why don't my contact names show up?
-BubbleStats needs access to your Contacts to match phone numbers to names. Go to **Settings → BubbleStats → Contacts** and make sure it's enabled. If a contact still shows as a phone number, it may not be saved in your address book.
+Texted needs access to your Contacts to match phone numbers to names. Go to **Settings → Texted → Contacts** and make sure it's enabled. If a contact still shows as a phone number, it may not be saved in your address book.
 
 ### I purchased a contact but it's asking me to pay again
 This shouldn't happen — purchased contacts are saved permanently. Try force-closing and reopening the app. If the issue persists, tap **Restore Purchases** on the paywall screen.

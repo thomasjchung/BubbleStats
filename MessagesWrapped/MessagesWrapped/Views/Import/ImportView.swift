@@ -17,7 +17,7 @@ struct ImportView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     Spacer(minLength: 150)
 
-                    Kicker(text: "BubbleStats", color: WrappedColors.lime)
+                    Kicker(text: "Texted", color: WrappedColors.lime)
                     Text("Import your\nmessages")
                         .font(.display(60))
                         .foregroundStyle(WrappedColors.textPrimary)

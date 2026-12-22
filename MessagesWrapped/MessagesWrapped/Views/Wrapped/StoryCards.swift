@@ -664,7 +664,7 @@ private struct SummaryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Kicker(text: "Messages Wrapped \(data.period)", color: palette.ink).reveal(0.05)
+            Kicker(text: "Texted \(data.period)", color: palette.ink).reveal(0.05)
             DisplayText(text: data.title, size: 52, color: palette.ink, lines: 2)
                 .padding(.top, 6)
                 .reveal(0.15)

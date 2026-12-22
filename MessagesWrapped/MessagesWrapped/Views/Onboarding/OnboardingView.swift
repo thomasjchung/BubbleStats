@@ -13,8 +13,8 @@ struct OnboardingView: View {
     }
 
     private let pages: [Page] = [
-        Page(kicker: "Welcome to BubbleStats",
-             title: "Your texts,\nwrapped.",
+        Page(kicker: "Welcome to Texted",
+             title: "Your year,\ntexted.",
              body: "Who double-texts. Who replies in 4 seconds. Who's the group chat's night owl. Find out.",
              palette: WrappedPalette.at(0), decor: 0),
         Page(kicker: "Step 1 · On your Mac",

@@ -22,7 +22,7 @@ enum StoryBuilder {
         var out: [StoryKind] = []
 
         out.append(.intro(IntroStory(
-            kicker: "Messages Wrapped",
+            kicker: "Texted",
             title: them.name,
             subtitle: periodSubtitle(s, prefix: "You & \(themName)"),
             memberNames: [],
