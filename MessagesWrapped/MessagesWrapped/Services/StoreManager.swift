@@ -17,6 +17,8 @@ final class StoreManager {
     var isAllAccess = false
     var credits: Int = 0
     var isPurchasing = false
+    /// Set when a purchase can't start or fails, so the paywall can tell the user.
+    var purchaseError: String?
 
     // MARK: - Private
 
@@ -90,7 +92,10 @@ final class StoreManager {
     @discardableResult
     func purchaseCredit() async -> Bool {
         if creditProduct == nil { await loadProducts() }
-        guard let product = creditProduct else { return false }
+        guard let product = creditProduct else {
+            purchaseError = "Couldn't reach the App Store. Check your connection and try again."
+            return false
+        }
         return await purchase(product, isConsumable: true)
     }
 
@@ -99,7 +104,10 @@ final class StoreManager {
     @discardableResult
     func purchaseAllAccess() async -> Bool {
         if allAccessProduct == nil { await loadProducts() }
-        guard let product = allAccessProduct else { return false }
+        guard let product = allAccessProduct else {
+            purchaseError = "Couldn't reach the App Store. Check your connection and try again."
+            return false
+        }
         return await purchase(product, isConsumable: false)
     }
 
@@ -135,6 +143,7 @@ final class StoreManager {
                 return false
 
             case .pending:
+                purchaseError = "Your purchase is pending approval. It will unlock as soon as it's approved."
                 return false
 
             @unknown default:
@@ -144,6 +153,7 @@ final class StoreManager {
             #if DEBUG
             print("Purchase failed: \(error)")
             #endif
+            purchaseError = "The purchase didn't go through: \(error.localizedDescription)"
             return false
         }
     }

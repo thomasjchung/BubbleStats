@@ -153,5 +153,13 @@ struct PaywallView: View {
                     .scaleEffect(1.5)
             }
         }
+        .alert("Purchase unavailable", isPresented: Binding(
+            get: { storeManager.purchaseError != nil },
+            set: { if !$0 { storeManager.purchaseError = nil } }
+        )) {
+            Button("OK", role: .cancel) { storeManager.purchaseError = nil }
+        } message: {
+            Text(storeManager.purchaseError ?? "")
+        }
     }
 }
