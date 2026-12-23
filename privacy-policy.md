@@ -44,4 +44,4 @@ If this privacy policy is updated, the revised version will be posted here with 
 
 ## Contact
 
-If you have questions about this privacy policy, you can reach us at: thomaschung00@gmail.com
+If you have questions about this privacy policy, you can reach us at: thomasjchung30@gmail.com
