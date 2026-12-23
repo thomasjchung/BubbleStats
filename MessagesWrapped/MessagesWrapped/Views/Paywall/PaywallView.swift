@@ -44,6 +44,13 @@ struct PaywallView: View {
                     .foregroundColor(WrappedColors.textPrimary)
                     .multilineTextAlignment(.center)
 
+                if storeManager.credits == 0 && !storeManager.isAllAccess {
+                    Text("You've used your free chat. Wrap one more for \(storeManager.creditProduct?.displayPrice ?? "$0.99"), or every chat forever for \(storeManager.allAccessProduct?.displayPrice ?? "$2.99").")
+                        .font(.bodyBold(15))
+                        .foregroundColor(WrappedColors.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+
                 // Credit count
                 if storeManager.credits > 0 && !storeManager.isAllAccess {
                     Text("You have \(storeManager.credits) chat\(storeManager.credits == 1 ? "" : "s") left to wrap")
@@ -99,7 +106,7 @@ struct PaywallView: View {
                                 .font(.bodyBold(16))
                             Spacer()
                             VStack(alignment: .trailing, spacing: 2) {
-                                Text(storeManager.allAccessProduct?.displayPrice ?? "$4.99")
+                                Text(storeManager.allAccessProduct?.displayPrice ?? "$2.99")
                                     .font(.bodyBold(16))
                                 Text("Unlimited")
                                     .font(.bodyBold(11))

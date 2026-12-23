@@ -19,12 +19,16 @@ final class StoreManager {
     var isPurchasing = false
     /// Set when a purchase can't start or fails, so the paywall can tell the user.
     var purchaseError: String?
+    /// The first chat anyone wraps is free; later ones need a credit or All Access.
+    private(set) var freeChatUsed = false
+    var hasFreeChat: Bool { !isAllAccess && !freeChatUsed }
 
     // MARK: - Private
 
     private var updateTask: Task<Void, Never>?
     private static let creditsKey = "com.MessagesWrapped.credits"
     private static let unlockedContactsKey = "com.MessagesWrapped.unlockedContacts"
+    private static let freeChatUsedKey = "com.MessagesWrapped.freeChatUsed"
     private var unlockedContactIDs: Set<Int64>
 
     // MARK: - Init
@@ -33,6 +37,8 @@ final class StoreManager {
         credits = UserDefaults.standard.integer(forKey: Self.creditsKey)
         let saved = UserDefaults.standard.array(forKey: Self.unlockedContactsKey) as? [Int64] ?? []
         unlockedContactIDs = Set(saved)
+        // Anyone who already unlocked a chat has used their free one.
+        freeChatUsed = UserDefaults.standard.bool(forKey: Self.freeChatUsedKey) || !saved.isEmpty
         updateTask = listenForTransactions()
         Task { await loadProducts() }
         Task { await checkEntitlements() }
@@ -68,7 +74,7 @@ final class StoreManager {
     // MARK: - Access Check
 
     func hasAccess(for contactID: Int64) -> Bool {
-        isAllAccess || unlockedContactIDs.contains(contactID) || credits > 0
+        isAllAccess || unlockedContactIDs.contains(contactID) || !freeChatUsed || credits > 0
     }
 
     func isContactUnlocked(_ contactID: Int64) -> Bool {
@@ -80,9 +86,14 @@ final class StoreManager {
     func unlockContact(_ contactID: Int64) {
         guard !isAllAccess else { return }
         if unlockedContactIDs.contains(contactID) { return }
-        guard credits > 0 else { return }
-        credits -= 1
-        UserDefaults.standard.set(credits, forKey: Self.creditsKey)
+        if !freeChatUsed {
+            freeChatUsed = true
+            UserDefaults.standard.set(true, forKey: Self.freeChatUsedKey)
+        } else {
+            guard credits > 0 else { return }
+            credits -= 1
+            UserDefaults.standard.set(credits, forKey: Self.creditsKey)
+        }
         unlockedContactIDs.insert(contactID)
         UserDefaults.standard.set(Array(unlockedContactIDs), forKey: Self.unlockedContactsKey)
     }

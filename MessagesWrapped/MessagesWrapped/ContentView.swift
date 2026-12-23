@@ -76,7 +76,8 @@ struct ContentView: View {
     private func destination(_ route: AppRoute) -> some View {
         switch route {
         case .conversationList:
-            ContactListView(viewModel: listVM, onSelected: handleSelection)
+            ContactListView(viewModel: listVM, onSelected: handleSelection,
+                            freeChatAvailable: storeManager.hasFreeChat)
 
         case .setup:
             if let convo = appState.selectedConversation {

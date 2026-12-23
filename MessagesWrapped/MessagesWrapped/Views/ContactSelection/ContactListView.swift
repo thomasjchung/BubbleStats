@@ -3,6 +3,7 @@ import SwiftUI
 struct ContactListView: View {
     @Bindable var viewModel: ContactListViewModel
     var onSelected: (Conversation) -> Void
+    var freeChatAvailable = false
 
     var body: some View {
         ZStack {
@@ -13,6 +14,11 @@ struct ContactListView: View {
                     .font(.display(46))
                     .foregroundStyle(WrappedColors.textPrimary)
                     .padding(.horizontal, 20)
+
+                if freeChatAvailable {
+                    Kicker(text: "Your first chat is free", color: WrappedColors.lime)
+                        .padding(.horizontal, 20)
+                }
 
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")

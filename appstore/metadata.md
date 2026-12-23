@@ -49,9 +49,9 @@ imessage,wrapped,texts,stats,messages,recap,chat,group chat,friends,emoji,year i
 | Reference name | Product ID | Type | Price |
 |---|---|---|---|
 | 1 Contact | com.ThomasChung.MessagesWrapped.credit | Consumable | $0.99 |
-| All Access | com.ThomasChung.MessagesWrapped.allaccess | Non-Consumable | $4.99 |
+| All Access | com.ThomasChung.MessagesWrapped.allaccess | Non-Consumable | $2.99 |
 
-Display names: "1 Contact" (Unlock one contact's Texted story) and "All access" (Unlock all contacts forever). Each needs a review screenshot of the paywall.
+Display names: "1 Chat" (Wrap one more chat or group chat) and "All Access" (Unlock every chat, forever). The first chat is free in the app. Each needs a review screenshot of the paywall.
 
 ## Screenshots
 Required: 6.9" iPhone (1320 × 2868) or 6.5" (1284 × 2778), 3–10 images.
