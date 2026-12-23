@@ -13,4 +13,4 @@ Everything is processed on-device. Your messages never leave your phone.
 
 ## Contact
 
-thomaschung00@gmail.com
+thomasjchung30@gmail.com

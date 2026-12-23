@@ -19,4 +19,4 @@ Yes. All message analysis happens entirely on your device. Your messages never l
 
 ## Contact
 
-If you need further help, reach out at **thomaschung00@gmail.com** and we'll get back to you as soon as possible.
+If you need further help, reach out at **thomasjchung30@gmail.com** and we'll get back to you as soon as possible.
