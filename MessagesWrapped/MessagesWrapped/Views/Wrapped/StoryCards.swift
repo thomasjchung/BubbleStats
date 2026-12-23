@@ -61,7 +61,7 @@ struct StoryCanvas<Content: View>: View {
                 VStack {
                     Spacer()
                     HStack {
-                        Text("BUBBLESTATS")
+                        Text("TEXTED")
                             .font(.kicker(11)).tracking(2)
                         Spacer()
                         Image(systemName: "bubble.left.and.bubble.right.fill")

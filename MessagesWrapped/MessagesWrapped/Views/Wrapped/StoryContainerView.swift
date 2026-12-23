@@ -73,7 +73,7 @@ struct StoryContainerView: View {
                 }
             }
             HStack {
-                Text("BUBBLESTATS")
+                Text("TEXTED")
                     .font(.kicker(11)).tracking(2)
                     .foregroundStyle(palette.ink)
                 Spacer()
