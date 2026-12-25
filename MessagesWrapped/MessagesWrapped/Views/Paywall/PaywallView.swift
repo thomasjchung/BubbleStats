@@ -1,4 +1,5 @@
 import SwiftUI
+import StoreKit
 
 struct PaywallView: View {
     let contactName: String
@@ -8,6 +9,7 @@ struct PaywallView: View {
     var onDismiss: () -> Void
 
     @State private var isRestoring = false
+    @State private var isRedeemingCode = false
 
     var body: some View {
         ZStack {
@@ -147,7 +149,24 @@ struct PaywallView: View {
                     }
                 }
                 .padding(.top, 4)
+
+                // Promo codes go through Apple's offer-code sheet (App Store rule 3.1.1).
+                Button {
+                    isRedeemingCode = true
+                } label: {
+                    Text("Have a promo code?")
+                        .font(.bodyBold(14))
+                        .foregroundColor(WrappedColors.lime)
+                }
                 .padding(.bottom, 16)
+                .offerCodeRedemption(isPresented: $isRedeemingCode) { _ in
+                    Task {
+                        await storeManager.restorePurchases()
+                        if storeManager.hasAccess(for: contactID) {
+                            onPurchaseComplete()
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 24)
 
